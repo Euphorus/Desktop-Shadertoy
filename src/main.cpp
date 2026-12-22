@@ -1,107 +1,42 @@
-#include <glad/glad.h>
+//#include <glad/glad.h>
+//#include <cfloat>
+//#include <cstdint>
+//#include <cmath>
+//#include <GLFW/glfw3.h>
+//#include <iostream>
+//#include "imgui.h"
+//#include <backends/imgui_impl_glfw.h>
+//#include <backends/imgui_impl_opengl3.h>
+//#include <string>
+//#include "imgui_internal.h"
+//#include <filesystem>
+
+//Standard CXX library
 #include <cfloat>
-#include <cstdint>
 #include <cmath>
-#include <GLFW/glfw3.h>
+#include <cstdint>
+#include <filesystem>
 #include <iostream>
-#include "imgui.h"
+#include <string>
+
+//Thirdparty
+#include <glad/glad.h>
+#include <GLFW/glfw3.h>
+#include <imgui.h>
+#include <imgui_internal.h>
 #include <backends/imgui_impl_glfw.h>
 #include <backends/imgui_impl_opengl3.h>
-#include <string>
-#include "imgui_internal.h"
-#include <filesystem>
 
 
 #define NOMINMAX
-#define WIN32_LEAN_AND_MEAN //what a weird way
+#define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 
+//I am making headers
+#include "config.h"
+#include "shader.h"
+#include "rendertarget.h"
 
-static const char* vertexSource = R"(#version 330 core
-void main()
-{
-	vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-	gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}
-)";
-
-static const char* fragHeader = R"(#version 330 core
-uniform vec3 iResolution;
-uniform float iTime;
-uniform float iTimeDelta;
-uniform int   iFrame;
-uniform vec4  iMouse;
-out vec4 FragColor;
-#line 1
-)";
-
-static const char* userCode = R"(
-// The MIT License
-// Copyright © 2020 Inigo Quilez
-// Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-
-// Signed distance to a line segment. Tutorial on how to derive
-// the formula and code: https://www.youtube.com/watch?v=PMltMdi1Wzg
-//
-// List of some other 2D distances:
-//
-//  https://www.shadertoy.com/playlist/MXdSRf
-//
-// and
-//
-//  iquilezles.org/articles/distfunctions2d
-
-   
-float sdSegment( in vec2 p, in vec2 a, in vec2 b, in float r )
-{
-    vec2 ba = b-a;
-    vec2 pa = p-a;
-    float h = clamp( dot(pa,ba)/dot(ba,ba), 0.0, 1.0 );
-    return length(pa-h*ba)-r;
-}
-
-void mainImage( out vec4 fragColor, in vec2 fragCoord )
-{
-    // normalized pixel coordinates
-	vec2 p = (2.0*fragCoord-iResolution.xy)/min(iResolution.x,iResolution.y);
-    vec2 m = (2.0*iMouse.xy-iResolution.xy)/min(iResolution.x,iResolution.y);
-    float px = 2.0/iResolution.y;
-    
-    // animation
-    vec2 a = vec2(1.0,0.6)*cos( iTime*0.5 + vec2(0.0,1.00) + 0.0 );
-	vec2 b = vec2(1.0,0.6)*cos( iTime*0.5 + vec2(0.0,3.00) + 1.5 );
-    float r = 0.3*(0.5+0.5*cos( iTime*1.1 + 1.0 ));
-    
-    // shape
-	float d = sdSegment( p, a, b, r );
-    
-    // coloring
-    vec3 col = (d>0.0) ? vec3(0.9,0.6,0.3) : vec3(0.65,0.85,1.0);
-	col *= 1.0 - exp2(-12.0*abs(d));
-	col *= 0.8 + 0.2*cos(120.0*d);
-	col = mix( col, vec3(1.0), smoothstep(1.5*px,0.0,abs(d)-0.002) );
-
-    // probe
-    if( iMouse.z>0.001 )
-    {
-    d = sdSegment(m, a, b, r );
-    float f = min( abs(length(p-m)-abs(d))-0.0025, length(p-m)-0.015 );
-    col = mix(col, vec3(1.0,1.0,0.0), smoothstep(1.5*px, 0.0, f));
-    }
-    
-	fragColor = vec4(col,1.0);
-}
-)";
-
-static const char* fragFooter = R"(
-void main()
-{
-	vec4 col = vec4(0.0, 0.0, 0.0, 1.0);
-	mainImage(col, gl_FragCoord.xy);
-	FragColor = vec4(col.rgb, 1.0);
-}
-)";
 
 static GLuint compileShader(GLenum type, const std::string& src, std::string& log)
 {
@@ -156,36 +91,6 @@ static GLuint shaderProgram(const std::string& vertexSrc, const std::string& fra
 	return prog;
 }
 
-struct RenderTarget
-{
-	GLuint fbo = 0;
-	GLuint tex = 0;
-	int w = 0, h = 0;
-
-	void resize(int newW, int newH)
-	{
-		if (newW < 1 || newH < 1) return;
-		if (newW == w && newH == h) return;
-		w = newW;
-		h = newH;
-
-		if (!tex) glGenTextures(1, &tex);
-		glBindTexture(GL_TEXTURE_2D, tex);
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-		if (!fbo) glGenFramebuffers(1, &fbo);
-		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
-
-		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-			std::cout << "FrameBuffer is not complete" << std::endl;
-
-		glBindFramebuffer(GL_FRAMEBUFFER, 0);
-	}
-};
-
 struct Row3 { const char* a; const char* b; const char* c; };
 
 static const Row3 Uniforms[] =
@@ -195,78 +100,6 @@ static const Row3 Uniforms[] =
 	{"iTimeDelta", "float", "Seconds to the last frame..."},
 	{"iFrame", "int", "Frame counter"},
 	{"iMouse", "vec4", "xy = mouse, z > 0 while the button is held."},
-};
-
-static const Row3 Functions[] =
-{
-	{ "step",       "step(edge, x)",         "0 if x < edge, otherwise 1. A hard cut-off." },
-	{ "smoothstep", "smoothstep(e0, e1, x)", "0 below e0, 1 above e1, a smooth S-curve in between. Use it for soft edges." },
-	{ "mix",        "mix(a, b, t)",          "Blend: a*(1-t) + b*t. t = 0 gives a, t = 1 gives b. Works on vectors too." },
-	{ "fract",      "fract(x)",              "Fractional part, x - floor(x). Repeats 0 to 1, so it is good for tiling and loops." },
-	{ "mod",        "mod(x, y)",             "Remainder after dividing by y. Like fract with a custom period." },
-	{ "clamp",      "clamp(x, lo, hi)",      "Limits x to the range [lo, hi]." },
-	{ "length",     "length(v)",             "Size of a vector. For a position, the distance from the origin." },
-	{ "distance",   "distance(a, b)",        "Distance between two points. Same as length(a - b)." },
-	{ "dot",        "dot(a, b)",             "Dot product: how aligned two vectors are. dot(v, v) is length squared." },
-	{ "normalize",  "normalize(v)",          "Same direction, length 1." },
-	{ "sin / cos",  "sin(x), cos(x)",        "Waves between -1 and 1, repeating every 2*pi (about 6.28). Remap with 0.5 + 0.5 * sin(x)." },
-	{ "atan",       "atan(y, x)",            "Angle of a point, from -pi to pi. Used for polar coordinates and spirals." },
-	{ "abs",        "abs(x)",                "Absolute value. abs(p) mirrors space across the axes." },
-	{ "pow",        "pow(x, y)",             "x to the power y. x must not be negative." },
-	{ "min / max",  "min(a, b), max(a, b)",  "Smaller or larger of two values, per component for vectors." },
-};
-
-struct Snippet { const char* title; const char* desc; const char* code; };
-
-static const Snippet kSnippets[] =
-{
-	{ "Centered, aspect-correct coordinates",
-	  "Origin at the screen center, y from -0.5 to 0.5, same scale on both axes so circles stay round.",
-	  "vec2 p = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;" },
-
-	{ "0 to 1 coordinates",
-	  "Simple uv. x and y each run from 0 to 1, so shapes stretch with the window.",
-	  "vec2 uv = fragCoord / iResolution.xy;" },
-
-	{ "Remap a wave to 0..1",
-	  "sin and cos give -1 to 1, but brightness and mix factors need 0 to 1.",
-	  "float w = 0.5 + 0.5 * sin(iTime);" },
-
-	{ "Rainbow palette",
-	  "One cosine per color channel, each shifted, sweeps through the hues. Needs uv.",
-	  "vec3 col = 0.5 + 0.5 * cos(iTime + uv.xyx + vec3(0.0, 2.0, 4.0));" },
-
-	{ "Circle with a soft edge",
-	  "Distance from the center minus the radius. Negative inside, positive outside. Needs p.",
-	  "float d = length(p) - 0.25;\nfloat mask = 1.0 - smoothstep(0.0, 0.01, d);" },
-
-	{ "Box",
-	  "Signed distance to a box with half-size (0.3, 0.2). Needs p.",
-	  "vec2 q = abs(p) - vec2(0.3, 0.2);\nfloat d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);" },
-
-	{ "Rotate space",
-	  "Rotates p by angle a. Do this before drawing a shape to spin it.",
-	  "float a = iTime;\nmat2 rot = mat2(cos(a), -sin(a), sin(a), cos(a));\np = rot * p;" },
-
-	{ "Repeat space (tiling)",
-	  "Splits space into a 4x4 grid. Inside each cell, p runs from -0.5 to 0.5.",
-	  "vec2 cell = fract(p * 4.0) - 0.5;" },
-
-	{ "Polar coordinates",
-	  "Distance and angle from the center. Good for rings, spirals and flowers.",
-	  "float r = length(p);\nfloat ang = atan(p.y, p.x);" },
-
-	{ "Mouse in centered space",
-	  "Puts the mouse in the same coordinate system as p, so you can compare them.",
-	  "vec2 m = (iMouse.xy - 0.5 * iResolution.xy) / iResolution.y;" },
-
-	{ "Vignette",
-	  "Darkens towards the corners. Apply to col before the final output.",
-	  "col *= 1.0 - 0.6 * dot(p, p);" },
-
-	{ "Safe division",
-	  "Dividing by something that can reach 0 gives infinity. max() keeps it finite.",
-	  "float k = 1.0 / max(d, 0.001);" },
 };
 
 static void drawTable(const char* id, const char* h1, const char* h2, const char* h3, const Row3* rows, int count)
@@ -340,7 +173,7 @@ static void glfwErrorCallback(int code, const char* description)
 
 static void showError(const std::string& message)
 {
-	MessageBoxA(nullptr, message.c_str(), "MiniShaderToy", MB_OK | MB_ICONERROR);
+	MessageBoxA(nullptr, message.c_str(), appName, MB_OK | MB_ICONERROR);
 }
 
 static std::string getSettingsPath()
@@ -350,7 +183,7 @@ static std::string getSettingsPath()
 	if (n == 0 || n >= MAX_PATH)
 		return "imgui.ini";
 
-	std::string dir = std::string(appData) + "\\MiniShadertoy";
+	std::string dir = std::string(appData) + "\\" + appName;
 	CreateDirectoryA(dir.c_str(), nullptr);
 	return dir + "\\imgui.ini";
 }
@@ -379,7 +212,7 @@ int main()
 
 	
 
-	GLFWwindow* window = glfwCreateWindow(1280, 720, "MiniShaderToy", nullptr, nullptr);
+	GLFWwindow* window = glfwCreateWindow(windowWidth, windowHeight, appName, nullptr, nullptr);
 	if (!window)
 	{
 		//std::cout << "Failed to create window" << std::endl;
@@ -397,6 +230,7 @@ int main()
 	{
 		//std::cout << "Failed to load OpenGL functions" << std::endl;
 		showError("Could not load the OpenGL functions.");
+		glfwTerminate();
 		return -1;
 	}
 
@@ -404,6 +238,7 @@ int main()
 	ImGui::CreateContext();
 	ImGuiIO& io = ImGui::GetIO();
 	io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+	io.FontGlobalScale = 1.2f;
 	ImGui::StyleColorsDark();
 	ImGui_ImplGlfw_InitForOpenGL(window, true);
 	ImGui_ImplOpenGL3_Init("#version 330");
@@ -412,8 +247,8 @@ int main()
 	io.IniFilename = iniPath.c_str();
 
 	
-	static char code[1 << 16];
-	std::snprintf(code, sizeof(code), "%s", userCode);
+	static char code[codeBufferSize];
+	std::snprintf(code, sizeof(code), "%s", zDefaultUserCode);
 
 	std::string log;
 	GLuint program = 0;
@@ -421,9 +256,9 @@ int main()
 
 	auto rebuild = [&]()
 		{
-			std::string fragSrc = std::string(fragHeader) + code + fragFooter;
+			std::string fragSrc = std::string(zFragmentHeader) + code + zFragFooter;
 			std::string newLog;
-			GLuint newProg = shaderProgram(vertexSource, fragSrc, newLog);
+			GLuint newProg = shaderProgram(zVertexSource, fragSrc, newLog);
 			log = newLog;
 			if (newProg)
 			{
@@ -442,7 +277,8 @@ int main()
 	glGenVertexArrays(1, &vao);
 
 	RenderTarget target;
-	bool buildLayout = !std::filesystem::exists(io.IniFilename);
+	std::error_code ec;
+	bool buildLayout = !std::filesystem::exists(io.IniFilename, ec);
 
 	while (!glfwWindowShouldClose(window))
 	{
@@ -464,7 +300,7 @@ int main()
 			buildLayout = false;
 		}
 		ImGui::Begin("Shader Editor");
-		io.FontGlobalScale = 1.2f;
+		
 
 
 		float logHeight = 120.0f;
@@ -534,7 +370,7 @@ int main()
 		ImGui::Text("%.1f FPS (%.2f ms)", io.Framerate, 1000.0f / io.Framerate);
 		ImGui::End();
 
-		ImGui::Begin("References");
+		ImGui::Begin("Reference");
 		drawReference();
 		ImGui::End();
 
@@ -570,7 +406,7 @@ int main()
 		glfwGetFramebufferSize(window, &w, &h);
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
 		glViewport(0, 0, w, h);
-		glClearColor(0.1f, 0.1f, 0.1f, 0.1f);
+		glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
 		glClear(GL_COLOR_BUFFER_BIT);
 		ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 		glfwSwapBuffers(window);
@@ -579,8 +415,7 @@ int main()
 	ImGui_ImplOpenGL3_Shutdown();
 	ImGui_ImplGlfw_Shutdown();
 	ImGui::DestroyContext();
-	glDeleteFramebuffers(1, &target.fbo);
-	glDeleteTextures(1, &target.tex);
+	target.destroy();
 	glDeleteVertexArrays(1, &vao);
 	glDeleteProgram(program);
 	glfwDestroyWindow(window);
