@@ -36,60 +36,9 @@
 #include "config.h"
 #include "shader.h"
 #include "rendertarget.h"
+#include "shader_program.h"
 
 
-static GLuint compileShader(GLenum type, const std::string& src, std::string& log)
-{
-	GLuint s = glCreateShader(type);
-	const char* p = src.c_str();
-	glShaderSource(s, 1, &p, nullptr);
-	glCompileShader(s);
-
-	GLint ok = 0;
-	glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-	if (!ok)
-	{
-		char buf[2048];
-		glGetShaderInfoLog(s, sizeof(buf), nullptr, buf);
-		//std::cout << "Shader compile error: \n%s\n" << log << std::endl;
-		log += buf;
-		glDeleteShader(s);
-		return 0;
-	}
-	return s;
-}
-
-static GLuint shaderProgram(const std::string& vertexSrc, const std::string& fragmentSrc, std::string& log)
-{
-	GLuint vs = compileShader(GL_VERTEX_SHADER, vertexSrc, log);
-	GLuint fs = compileShader(GL_FRAGMENT_SHADER, fragmentSrc, log);
-	if (!vs || !fs)
-	{
-		if (vs) glDeleteShader(vs);
-		if (fs) glDeleteShader(fs);
-		return 0;
-	}
-
-	GLuint prog = glCreateProgram();
-	glAttachShader(prog, vs);
-	glAttachShader(prog, fs);
-	glLinkProgram(prog);
-
-	glDeleteShader(vs);
-	glDeleteShader(fs);
-
-	GLint ok = 0;
-	glGetProgramiv(prog, GL_LINK_STATUS, &ok);
-	if (!ok)
-	{
-		char buf[2048];
-		glGetProgramInfoLog(prog, sizeof(buf), nullptr, buf);
-		log += buf;
-		glDeleteProgram(prog);
-		return 0;
-	}
-	return prog;
-}
 
 struct Row3 { const char* a; const char* b; const char* c; };
 
@@ -251,25 +200,12 @@ int main()
 	std::snprintf(code, sizeof(code), "%s", zDefaultUserCode);
 
 	std::string log;
-	GLuint program = 0;
-	GLint locRes = -1, locTime = -1, locDelta = -1, locFrame = -1, locMouse = -1;
+	ShaderProgram program;
 
 	auto rebuild = [&]()
 		{
 			std::string fragSrc = std::string(zFragmentHeader) + code + zFragFooter;
-			std::string newLog;
-			GLuint newProg = shaderProgram(zVertexSource, fragSrc, newLog);
-			log = newLog;
-			if (newProg)
-			{
-				glDeleteProgram(program);
-				program = newProg;
-				locRes = glGetUniformLocation(program, "iResolution");
-				locTime = glGetUniformLocation(program, "iTime");
-				locDelta = glGetUniformLocation(program, "iTimeDelta");
-				locFrame = glGetUniformLocation(program, "iFrame");
-				locMouse = glGetUniformLocation(program, "iMouse");
-			}
+			rebuildShaderProgram(program, zVertexSource, fragSrc, log);
 		};
 	rebuild();
 
@@ -387,16 +323,16 @@ int main()
 		ImGui::Render();
 
 		//pass 1 shader -> texture
-		if (program && target.fbo)
+		if (program.valid() && target.fbo)
 		{
 			glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
 			glViewport(0, 0, target.w, target.h);
-			glUseProgram(program);
-			glUniform3f(locRes, (float)target.w, (float)target.h, 1.0f);
-			glUniform1f(locTime, shaderTime);
-			glUniform1f(locDelta, shaderDt);
-			glUniform1i(locFrame, frame);
-			glUniform4f(locMouse, mouse[0], mouse[1], mouse[2], mouse[3]);
+			program.use();
+			glUniform3f(program.locResolution, (float)target.w, (float)target.h, 1.0);
+			glUniform1f(program.locTime, shaderTime);
+			glUniform1f(program.locTimeDelta, shaderDt);
+			glUniform1i(program.locFrame, frame);
+			glUniform4f(program.locMouse, mouse[0], mouse[1], mouse[2], mouse[3]);
 			glBindVertexArray(vao);
 			glDrawArrays(GL_TRIANGLES, 0, 3);
 		}
@@ -417,7 +353,7 @@ int main()
 	ImGui::DestroyContext();
 	target.destroy();
 	glDeleteVertexArrays(1, &vao);
-	glDeleteProgram(program);
+	program.destroy();
 	glfwDestroyWindow(window);
 	glfwTerminate();
 	return 0;

@@ -59,7 +59,7 @@ if(MSVC) # If using the VS compiler...
 
 endif()
 
-target_sources("${CMAKE_PROJECT_NAME}" PRIVATE ${MY_SOURCES} "src/config.h" "src/shader.h" "src/rendertarget.h")
+target_sources("${CMAKE_PROJECT_NAME}" PRIVATE ${MY_SOURCES} "src/config.h" "src/shader.h" "src/rendertarget.h" "src/shader_program.h" "src/shader_program.cpp")
 
 if(WIN32)
 	target_compile_options("${CMAKE_PROJECT_NAME}" PRIVATE /UUNICODE /U_UNICODE)
