@@ -145,7 +145,8 @@ int main()
 	auto rebuild = [&]()
 		{
 			const std::string fragSrc = std::string(zFragmentHeader) + state.code + zFragFooter;
-			rebuildShaderProgram(program, zVertexSource, fragSrc, state.log);
+			if (rebuildShaderProgram(program, zVertexSource, fragSrc, state.log))
+				state.sceneDirty = true;
 		};
 	rebuild();
 
@@ -188,7 +189,9 @@ int main()
 		state.advance(io.DeltaTime);
 
 		ImGui::Render();
-		renderShaderPass(program, target, state, vao);
+		if(!state.paused || state.sceneDirty)
+			renderShaderPass(program, target, state, vao);
+		state.sceneDirty = false;
 		renderUIPass(window);
 		glfwSwapBuffers(window);
 	}

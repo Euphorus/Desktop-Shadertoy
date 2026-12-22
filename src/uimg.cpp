@@ -69,17 +69,20 @@ namespace
 		if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(0))
 		{
 			state.dragging = true;
+			state.sceneDirty = true;
 			m[0] = mx; m[1] = my;
 			m[2] = mx; m[3] = my;
 		}
 		else if (state.dragging && ImGui::IsMouseDown(0))
 		{
+			state.sceneDirty = true;
 			m[0] = mx; m[1] = my;
 			m[3] = -fabsf(m[3]);
 		}
 		else if (state.dragging)
 		{
 			state.dragging = false;
+			state.sceneDirty = true;
 			m[2] = -fabsf(m[2]);
 		}
 	}
@@ -133,8 +136,9 @@ namespace ui
 
 		const ImGuiIO io = ImGui::GetIO();
 		const ImVec2 avail = ImGui::GetContentRegionAvail();
-		target.resize((int)(avail.x * io.DisplayFramebufferScale.x),
-			(int)(avail.y * io.DisplayFramebufferScale.y));
+		if (target.resize((int)(avail.x * io.DisplayFramebufferScale.x),
+			(int)(avail.y * io.DisplayFramebufferScale.y)))
+			state.sceneDirty = true;
 
 		if (target.tex)
 		{
@@ -155,6 +159,7 @@ namespace ui
 		{
 			state.shaderTime = 0.0f;
 			state.frame = 0;
+			state.sceneDirty = true;
 		}
 		if (ImGui::Button("Reset Layout"))
 			state.resetLayoutRequested = true;

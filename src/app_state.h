@@ -17,6 +17,8 @@ struct AppState
 	bool paused = false;
 	int frame = 0;
 
+	bool sceneDirty = true;
+
 	//Shadertoy's iMouse, very goofy ahh
 	float mouse[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 	bool dragging = false;

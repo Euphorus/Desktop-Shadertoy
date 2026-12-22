@@ -9,10 +9,10 @@ struct RenderTarget
 	GLuint tex = 0;
 	int w = 0, h = 0;
 
-	void resize(int newW, int newH)
+	bool resize(int newW, int newH)
 	{
-		if (newW < 1 || newH < 1) return;
-		if (newW == w && newH == h) return;
+		if (newW < 1 || newH < 1) return false;
+		if (newW == w && newH == h) return false;
 		w = newW;
 		h = newH;
 
@@ -30,6 +30,8 @@ struct RenderTarget
 			std::cout << "Framebuffer is not complete" << std::endl;
 
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+		return true;
 	}
 
 	void destroy()
