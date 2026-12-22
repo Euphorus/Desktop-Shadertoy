@@ -1,3 +1,4 @@
+
 #include "platform_32.h"
 
 #define NOMINMAX
