@@ -1,10 +1,5 @@
-
 //Standard CXX library
-#include <cfloat>
-#include <cmath>
-#include <cstdint>
 #include <filesystem>
-#include <iostream>
 #include <string>
 
 //Thirdparty
@@ -15,124 +10,127 @@
 #include <backends/imgui_impl_glfw.h>
 #include <backends/imgui_impl_opengl3.h>
 
-
-#define NOMINMAX
-#define WIN32_LEAN_AND_MEAN
-#include <Windows.h>
-
 //I am making headers
 #include "config.h"
+#include "app_state.h"
 #include "shader.h"
 #include "rendertarget.h"
 #include "shader_program.h"
 #include "uimg.h"
+#include "platform_32.h"
 
 
-static std::string g_glfwError;
-
-static void glfwErrorCallback(int code, const char* description)
+namespace
 {
-	g_glfwError = description;
+	static std::string g_glfwError;
+
+	static void glfwErrorCallback(int code, const char* description)
+	{
+		g_glfwError = description;
+	}
+
+	GLFWwindow* createWindow()
+	{
+		glfwSetErrorCallback(glfwErrorCallback);
+
+		if (!glfwInit())
+		{
+			//std::cout << "Failed to init GLFW" << g_glfwError << std::endl;
+			platform::showError("Could not intialize GLFW.\n\n" + g_glfwError);
+			return nullptr;
+		}
+
+		glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+		glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+		glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+
+
+
+		GLFWwindow* window = glfwCreateWindow(windowWidth, windowHeight, appName, nullptr, nullptr);
+		if (!window)
+		{
+			//std::cout << "Failed to create window" << std::endl;
+			platform::showError("Could not create an OpenGL 3.3 window.\n" + g_glfwError);
+			glfwTerminate();
+			return nullptr;
+		}
+
+		glfwMakeContextCurrent(window);
+		glfwSwapInterval(1);
+
+
+
+		if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
+		{
+			//std::cout << "Failed to load OpenGL functions" << std::endl;
+			platform::showError("Could not load the OpenGL functions.");
+			glfwTerminate();
+			return nullptr;
+		}
+
+		return window;
+	}
+
+	//iniPath for the ImGui to do this thing
+	void initImGui(GLFWwindow* window, const std::string& iniPath)
+	{
+		IMGUI_CHECKVERSION();
+		ImGui::CreateContext();
+
+		ImGuiIO& io = ImGui::GetIO();
+		io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+		io.FontGlobalScale = 1.2f;
+		io.IniFilename = iniPath.c_str();
+
+		ImGui::StyleColorsDark();
+		ImGui_ImplGlfw_InitForOpenGL(window, true);
+		ImGui_ImplOpenGL3_Init("#version 330");
+
+	}
+
+	//This is the Pass 1 to run user's shader (which was in the glfwInit part)
+	static void renderShaderPass(const ShaderProgram& program, const RenderTarget& target, const AppState& state, GLuint vao)
+	{
+		if (!program.valid() || !target.fbo) return;
+
+		glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
+		glViewport(0, 0, target.w, target.h);
+		program.use();
+
+		glUniform3f(program.locResolution, (float)target.w, (float)target.h, 1.0f);
+		glUniform1f(program.locTime, state.shaderTime);
+		glUniform1f(program.locTimeDelta, state.shaderDt);
+		glUniform1i(program.locFrame, state.frame);
+		glUniform4f(program.locMouse, state.mouse[0], state.mouse[1], state.mouse[2], state.mouse[3]);
+		glBindVertexArray(vao);
+		glDrawArrays(GL_TRIANGLES, 0, 3);
+	}
+
+	//This is the Pass 2 rendering UI
+	static void renderUIPass(GLFWwindow* window)
+	{
+		int w, h;
+		glfwGetFramebufferSize(window, &w, &h);
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		glViewport(0, 0, w, h);
+		glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
+		glClear(GL_COLOR_BUFFER_BIT);
+		ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+	}
 }
 
-static void showError(const std::string& message)
-{
-	MessageBoxA(nullptr, message.c_str(), appName, MB_OK | MB_ICONERROR);
-}
 
-static std::string getSettingsPath()
-{
-	char appData[MAX_PATH];
-	DWORD n = GetEnvironmentVariableA("APPDATA", appData, MAX_PATH);
-	if (n == 0 || n >= MAX_PATH)
-		return "imgui.ini";
 
-	std::string dir = std::string(appData) + "\\" + appName;
-	CreateDirectoryA(dir.c_str(), nullptr);
-	return dir + "\\imgui.ini";
-}
-
-//This is the Pass 1 to run user's shader (which was in the glfwInit part)
-static void renderShaderPass(const ShaderProgram& program, const RenderTarget& target, const AppState& state, GLuint vao)
-{
-	if (!program.valid() || !target.fbo) return;
-
-	glBindFramebuffer(GL_FRAMEBUFFER, target.fbo);
-	glViewport(0, 0, target.w, target.h);
-	program.use();
-
-	glUniform3f(program.locResolution, (float)target.w, (float)target.h, 1.0f);
-	glUniform1f(program.locTime, state.shaderTime);
-	glUniform1f(program.locTimeDelta, state.shaderDt);
-	glUniform1i(program.locFrame, state.frame);
-	glUniform4f(program.locMouse, state.mouse[0], state.mouse[1], state.mouse[2], state.mouse[3]);
-	glBindVertexArray(vao);
-	glDrawArrays(GL_TRIANGLES, 0, 3);
-}
-
-//This is the Pass 2 rendering UI
-static void renderUIPass(GLFWwindow* window)
-{
-	int w, h;
-	glfwGetFramebufferSize(window, &w, &h);
-	glBindFramebuffer(GL_FRAMEBUFFER, 0);
-	glViewport(0, 0, w, h);
-	glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
-	glClear(GL_COLOR_BUFFER_BIT);
-	ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-}
 
 int main()
 {
-
-	glfwSetErrorCallback(glfwErrorCallback);
-
-	if (!glfwInit())
-	{
-		//std::cout << "Failed to init GLFW" << g_glfwError << std::endl;
-		showError("Could not intialize GLFW.\n\n" + g_glfwError);
-		return -1;
-	}
-
-	glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
-	glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
-	glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-
+	GLFWwindow* window = createWindow();
+	if (!window) return -1;
 	
 
-	GLFWwindow* window = glfwCreateWindow(windowWidth, windowHeight, appName, nullptr, nullptr);
-	if (!window)
-	{
-		//std::cout << "Failed to create window" << std::endl;
-		showError("Could not create an OpenGL 3.3 window.\n" + g_glfwError);
-		glfwTerminate();
-		return -1;
-	}
-
-	glfwMakeContextCurrent(window);
-	glfwSwapInterval(1);
-
-	
-
-	if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
-	{
-		//std::cout << "Failed to load OpenGL functions" << std::endl;
-		showError("Could not load the OpenGL functions.");
-		glfwTerminate();
-		return -1;
-	}
-
-	IMGUI_CHECKVERSION();
-	ImGui::CreateContext();
+	const std::string iniPath = platform::getSettingsPath();
+	initImGui(window, iniPath);
 	ImGuiIO& io = ImGui::GetIO();
-	io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-	io.FontGlobalScale = 1.2f;
-	ImGui::StyleColorsDark();
-	ImGui_ImplGlfw_InitForOpenGL(window, true);
-	ImGui_ImplOpenGL3_Init("#version 330");
-
-	static std::string iniPath = getSettingsPath();
-	io.IniFilename = iniPath.c_str();
 
 	//Application state and GPU objects
 	AppState state;
@@ -146,7 +144,7 @@ int main()
 
 	auto rebuild = [&]()
 		{
-			std::string fragSrc = std::string(zFragmentHeader) + state.code + zFragFooter;
+			const std::string fragSrc = std::string(zFragmentHeader) + state.code + zFragFooter;
 			rebuildShaderProgram(program, zVertexSource, fragSrc, state.log);
 		};
 	rebuild();
@@ -207,5 +205,4 @@ int main()
 	glfwDestroyWindow(window);
 	glfwTerminate();
 	return 0;
-
 }
