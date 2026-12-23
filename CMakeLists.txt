@@ -9,7 +9,7 @@ set(PRODUCTION_BUILD OFF CACHE BOOL "Make this a production build" FORCE)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 
-project(MiniShader)
+project(MiniShaderToy)
 
 
 
@@ -59,7 +59,7 @@ if(MSVC) # If using the VS compiler...
 
 endif()
 
-target_sources("${CMAKE_PROJECT_NAME}" PRIVATE ${MY_SOURCES})
+target_sources("${CMAKE_PROJECT_NAME}" PRIVATE ${MY_SOURCES} "src/config.h" "src/shader.h" "src/rendertarget.h" "src/shader_program.h" "src/shader_program.cpp" "src/app_state.h" "src/uimg.h" "src/uimg.cpp" "src/platform_32.h" "src/platform_32.cpp")
 
 if(WIN32)
 	target_compile_options("${CMAKE_PROJECT_NAME}" PRIVATE /UUNICODE /U_UNICODE)
